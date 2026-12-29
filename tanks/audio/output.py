@@ -1,4 +1,4 @@
-"""Audio output: the sinks (the sounddevice or pyaudio library when installed, Windows waveOut, or a player
+"""Audio output: the sinks (the sounddevice or pyaudio library when installed, Windows waveOut, the macOS Audio Queue, or a player
 program fed through a pipe - paplay, pw-cat, aplay, play or ffplay - or a raw file for tests) and the helper process
 (`terminaltanks.py --audio-server`) that runs the mixer so audio can never stall rendering."""
 from __future__ import annotations
@@ -119,6 +119,64 @@ class _WinSink:
             pass
 
 
+class _MacSink:
+    """macOS Audio Queue via ctypes (no packages needed)."""
+
+    BUFFERS = 6
+
+    def __init__(self) -> None:
+        import ctypes
+        self.ct = ct = ctypes
+        self.at = at = ct.CDLL("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox")
+
+        class FMT(ct.Structure):
+            _fields_ = [("rate", ct.c_double), ("id", ct.c_uint32), ("flags", ct.c_uint32), ("packet", ct.c_uint32),
+                        ("frames", ct.c_uint32), ("frame", ct.c_uint32), ("ch", ct.c_uint32), ("bits", ct.c_uint32), ("res", ct.c_uint32)]
+
+        class BUF(ct.Structure):
+            _fields_ = [("capacity", ct.c_uint32), ("data", ct.c_void_p), ("size", ct.c_uint32)]
+
+        self.BUF = BUF
+        callback = ct.CFUNCTYPE(None, ct.c_void_p, ct.c_void_p, ct.c_void_p)
+        at.AudioQueueNewOutput.argtypes = [ct.POINTER(FMT), callback, ct.c_void_p, ct.c_void_p, ct.c_void_p, ct.c_uint32, ct.POINTER(ct.c_void_p)]
+        at.AudioQueueAllocateBuffer.argtypes = [ct.c_void_p, ct.c_uint32, ct.POINTER(ct.c_void_p)]
+        at.AudioQueueEnqueueBuffer.argtypes = [ct.c_void_p, ct.c_void_p, ct.c_uint32, ct.c_void_p]
+        at.AudioQueueStart.argtypes = [ct.c_void_p, ct.c_void_p]
+        at.AudioQueueDispose.argtypes = [ct.c_void_p, ct.c_ubyte]
+        self.free: "queue.Queue[int]" = queue.Queue()
+        self.played = callback(lambda user, q, buf: self.free.put(buf))          # kept: the system calls it for every finished buffer
+        fmt = FMT(AU_SR, 0x6C70636D, 4 | 8, 4, 1, 4, 2, 16, 0)                    # 'lpcm', signed and packed
+        self.q = ct.c_void_p()
+        self._check("AudioQueueNewOutput", at.AudioQueueNewOutput(ct.byref(fmt), self.played, None, None, None, 0, ct.byref(self.q)))
+        for _ in range(self.BUFFERS):
+            buf = ct.c_void_p()
+            self._check("AudioQueueAllocateBuffer", at.AudioQueueAllocateBuffer(self.q, AU_CHUNK * 4, ct.byref(buf)))
+            self.free.put(buf.value)
+        self.waiting = self.BUFFERS // 2                                          # a few buffers ahead before it starts
+
+    @staticmethod
+    def _check(what: str, status: int) -> None:
+        if status:
+            raise OSError(f"{what} failed ({status})")
+
+    def write(self, b: bytes) -> None:
+        try:
+            buf = self.free.get(timeout=2.0)
+        except queue.Empty:
+            raise OSError("the sound device stopped") from None
+        rec = self.BUF.from_address(buf)
+        self.ct.memmove(rec.data, b, len(b))
+        rec.size = len(b)
+        self._check("AudioQueueEnqueueBuffer", self.at.AudioQueueEnqueueBuffer(self.q, buf, 0, None))
+        if self.waiting:
+            self.waiting -= 1
+            if not self.waiting:
+                self._check("AudioQueueStart", self.at.AudioQueueStart(self.q, None))
+
+    def close(self) -> None:
+        self.at.AudioQueueDispose(self.q, 1)
+
+
 def _module_ok(name: str) -> bool:
     try:
         __import__(name)
@@ -140,6 +198,8 @@ def find_audio_backend():
         return ("PYAUDIO", lambda: _LibSink("pyaudio"))
     if os.name == "nt":
         return ("WINDOWS", _WinSink)
+    if sys.platform == "darwin":
+        return ("MACOS", _MacSink)
     rate = str(AU_SR)
     for label, exe, cmd in (("PULSEAUDIO", "paplay", ["paplay", "--raw", f"--rate={rate}", "--format=s16le", "--channels=2", "--latency-msec=60"]),
                             ("PIPEWIRE", "pw-cat", ["pw-cat", "--playback", "--raw", "--rate", rate, "--channels", "2", "--format", "s16", "--latency", "60ms", "-"]),
