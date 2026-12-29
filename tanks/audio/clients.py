@@ -22,6 +22,15 @@ from tanks.settings import Settings
 from tanks.terminal import WebTerminalIO
 
 
+def helper_command() -> list:
+    """How to start the game a second time as its audio helper: the program itself when it was compiled (Nuitka gives a
+    compiled module __compiled__, which knows it; sys.executable names a Python that is not there), else Python with
+    terminaltanks.py."""
+    compiled = globals().get("__compiled__")
+    program = [compiled.process_exe] if compiled is not None else [sys.executable, str(GAME_DIR / "terminaltanks.py")]
+    return program + ["--audio-server"]
+
+
 class NullAudio:
     """Silent stand-in (audio off, no output device, or a headless run)."""
     on = False
@@ -71,7 +80,7 @@ class AudioClient(NullAudio):
         self.label = be[0]
         try:
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
-            self.proc = subprocess.Popen([sys.executable, str(GAME_DIR / "terminaltanks.py"), "--audio-server"], stdin=subprocess.PIPE,
+            self.proc = subprocess.Popen(helper_command(), stdin=subprocess.PIPE,
                                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0, creationflags=flags)
         except (OSError, ValueError):
             self.proc, self.label = None, "FAILED TO START"
