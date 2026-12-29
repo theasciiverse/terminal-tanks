@@ -3,6 +3,7 @@ NOW PLAYING card. Also the command line (parse_cli) and main()."""
 from __future__ import annotations
 
 import argparse
+import os
 import random
 import sys
 import time
@@ -26,7 +27,7 @@ from tanks.content.songs import SONGS
 from tanks.content.tournament import TournamentLevel
 from tanks.match.sessions import MatchConfig, MatchSession, PlayerSetup, TournamentSession, boss_setup
 from tanks.profiles import ProfileBook
-from tanks.save import SaveData, default_save_path
+from tanks.save import SaveData, adopt_upstream_saves, default_save_path
 from tanks.scenes.base import Scene
 from tanks.scenes.battle import BattleScene
 from tanks.scenes.jukebox import JukeboxScene
@@ -355,7 +356,7 @@ def parse_cli(argv: Optional[Sequence[str]]):
                                      epilog=f"Created by {CREDIT_NAME} - https://{CREDIT_URL}")
     parser.add_argument("--color", choices=("auto", "truecolor", "256", "16"), default="auto", help="force a colour mode")
     parser.add_argument("--seed", type=int, default=None, help="seed maps and AI for reproducible matches")
-    parser.add_argument("--save-file", default=None, help="progress file (default: per-user config directory)")
+    parser.add_argument("--save-file", default=None, help="progress file (default: save.json in the state folder)")
     parser.add_argument("--reset-progress", action="store_true", help="delete saved tournament progress and unlocks, then exit")
     parser.add_argument("--export-music", metavar="DIR", default=None, help="render the whole soundtrack and every sound effect to WAV files, then exit")
     parser.add_argument("--only", metavar="TEXT", default="", help="with --export-music: only songs whose id, name or group contains TEXT "
@@ -385,6 +386,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return export_music(args.export_music, args.only)
     if args.reset_progress:
         return reset_progress(save_path)
+    if not args.save_file and not os.environ.get("TERMINALTANKS_SAVE"):
+        adopt_upstream_saves()
     app = None
     try:
         with TerminalIO() as term:

@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,15 +33,43 @@ from tanks.content.unlockables import UNLOCKABLES, unlockables
 from tanks.settings import Difficulty, SETTING_ROWS, Settings
 
 
+STATE_ID = "terminal-tanks"
+
+
+def state_dir() -> Path:
+    """Everything the game writes goes here: $XDG_STATE_HOME/terminal-tanks, or without that variable
+    ~/.local/state/terminal-tanks on Linux and macOS and %LOCALAPPDATA%\\terminal-tanks on Windows."""
+    base = os.environ.get("XDG_STATE_HOME", "")
+    if not os.path.isabs(base):
+        base = os.environ.get("LOCALAPPDATA", "") if os.name == "nt" else ""
+    return (Path(base) if base else Path.home() / ".local" / "state") / STATE_ID
+
+
+def upstream_save_dir() -> Path:
+    """Where the game keeps its saves when it is run from its author's repository."""
+    if os.name == "nt":
+        return Path(os.environ.get("APPDATA", str(Path.home()))) / "TerminalTanks"
+    return Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "terminaltanks"
+
+
 def default_save_path() -> Path:
     env = os.environ.get("TERMINALTANKS_SAVE")
     if env:
         return Path(env).expanduser()
-    if os.name == "nt":
-        base = Path(os.environ.get("APPDATA", str(Path.home()))) / "TerminalTanks"
-    else:
-        base = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "terminaltanks"
-    return base / "save.json"
+    return state_dir() / "save.json"
+
+
+def adopt_upstream_saves() -> None:
+    """The first start copies the saves of an earlier installation, profiles included. The originals stay where they are."""
+    new, old = state_dir(), upstream_save_dir()
+    try:
+        if new.exists() or not (old / "save.json").is_file():
+            return
+        new.mkdir(parents=True)
+        for f in sorted(old.glob("*.json")):
+            shutil.copy2(f, new / f.name)
+    except OSError:
+        pass
 
 
 @dataclass
