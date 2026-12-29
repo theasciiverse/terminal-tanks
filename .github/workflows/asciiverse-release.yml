@@ -71,6 +71,19 @@ jobs:
           program=out/terminal-tanks
           if [ "$RUNNER_OS" = Windows ]; then program=$program.exe; fi
           python asciiverse/play-check.py $program --device
+      - name: Start it without the runner's Python
+        run: |
+          case "$RUNNER_OS" in
+            macOS)
+              sudo mv /Library/Frameworks/Python.framework /Library/Frameworks/Hidden.framework
+              status=0; env -i HOME="$RUNNER_TEMP" out/terminal-tanks --version || status=$?
+              sudo mv /Library/Frameworks/Hidden.framework /Library/Frameworks/Python.framework
+              exit $status ;;
+            Windows)
+              env -i SYSTEMROOT="$SYSTEMROOT" PATH=/c/Windows/System32 out/terminal-tanks.exe --version ;;
+            Linux)
+              docker run --rm -v "$PWD/out":/game:ro debian:10 /game/terminal-tanks --version ;;
+          esac
       - name: Package
         run: |
           mkdir -p dist

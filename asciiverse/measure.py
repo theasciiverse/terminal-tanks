@@ -88,7 +88,8 @@ def needs(folder):
         oldest = set()
         for file in files:
             text = subprocess.run(["otool", "-L", file], capture_output=True, text=True).stdout
-            found |= {line for line in re.findall(r"^\s+(/\S+)", text, re.M)}
+            # a library's own name comes first in its list
+            found |= {line for line in re.findall(r"^\s+(/\S+)", text, re.M) if os.path.basename(line) not in own}
             oldest |= {tuple(map(int, v.split("."))) for v in re.findall(
                 r"(?:minos|LC_VERSION_MIN_MACOSX\n.*\n\s+version) ([\d.]+)", subprocess.run(["otool", "-l", file], capture_output=True, text=True).stdout)}
         return f"macOS {'.'.join(map(str, max(oldest)))}; " + ", ".join(sorted(found))
