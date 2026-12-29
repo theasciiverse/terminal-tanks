@@ -5,10 +5,10 @@ Windows pywinpty).
 Every start has a home, a state folder and a temporary folder of its own, and
 no sound device: TT_AUDIO_SINK is "none" or a file.
 """
+import ctypes
 import math
 import os
 import re
-import subprocess
 import sys
 import threading
 import time
@@ -46,10 +46,10 @@ class Game:
         self.started = time.time()
         if WINDOWS:
             from winpty import PtyProcess
-            script = os.path.join(home, "tanks.cmd")
-            with open(script, "w") as file:
-                file.write(f"@{subprocess.list2cmdline(command)} 2>\"{self.log}\"\n@exit %errorlevel%\n")
-            self.pty = PtyProcess.spawn(["cmd.exe", "/c", script], dimensions=(rows, cols), env=environment)
+            # programs started by a CI runner are told to ignore Ctrl+C, and hand that on
+            ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)
+            # not a batch file: cmd would ask "Terminate batch job?" after Ctrl+C
+            self.pty = PtyProcess.spawn(["cmd.exe", "/c", *command, "2>" + self.log], dimensions=(rows, cols), env=environment)
         else:
             from ptyprocess import PtyProcessUnicode
             self.pty = PtyProcessUnicode.spawn(
