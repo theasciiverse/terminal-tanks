@@ -64,7 +64,7 @@ class SettingsScene(BackdropScene):
         row = SETTING_ROWS[self.index]
         desc = row[3]
         if not self.app.save.master_unlocked and row[1] in ("difficulty", "home_mode"):
-            desc = "MASTER unlocks after Tournament Level 10"
+            desc = "MASTER unlocks after Tournament Level 20"
         screen.center(y + h - 3, desc, Palette.MUTED, Palette.PANEL, x, 64)
         screen.center(y + h - 2, "ESC  BACK", Palette.PRIMARY_DIM, Palette.PANEL, x, 64)
 
