@@ -34,10 +34,10 @@ for take in range(1, 30):
     game.key("enter")
     game.scene("TitleScene")
     begin = time.time() - game.started - 0.7
-    time.sleep(1.5)
+    time.sleep(0.9)
     game.key("enter")
     game.scene("MenuScene")
-    time.sleep(1.8)
+    time.sleep(1.2)
     game.key("enter")
     game.scene("RulesScene")
     time.sleep(0.6)
@@ -51,7 +51,7 @@ for take in range(1, 30):
             game.key("enter")
         time.sleep(0.5)
     result = game.fight()
-    time.sleep(3.0)
+    time.sleep(2.2)
     end = time.time() - game.started
     length = end - begin
     shots, hits = len(game.logged("shot")), len(game.logged("hit"))
