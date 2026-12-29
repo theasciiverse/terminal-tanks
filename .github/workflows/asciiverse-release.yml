@@ -1,0 +1,102 @@
+# Builds Terminal Tanks for the Asciiverse catalog: one archive per target, named
+# terminal-tanks-<target>.tar.gz (Linux, macOS) or .zip (Windows), plus a
+# SHA256SUMS file, attached to a GitHub release (hub/catalog/SCHEMA.md,
+# release.source = "github").
+#
+# Tags look like v2.0.1+20261030-av.1: upstream's version, the date of its last
+# commit in this build, then our packaging release. Nuitka compiles the game and
+# puts Python beside it; it can't cross-compile, so every target has a runner of
+# its own. To try the builds without a release:
+#   gh workflow run asciiverse-release.yml -f tag=asciiverse
+
+name: asciiverse-release
+
+on:
+  push:
+    tags: ["*-av.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "existing tag to build and release, or a branch to build only"
+        required: true
+
+env:
+  ID: terminal-tanks
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu, runner: ubuntu-24.04 }
+          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-24.04-arm }
+          - { target: aarch64-apple-darwin, runner: macos-15 }
+          - { target: x86_64-apple-darwin, runner: macos-15-intel }
+          - { target: x86_64-pc-windows-msvc, runner: windows-2025 }
+          - { target: aarch64-pc-windows-msvc, runner: windows-11-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHON: python
+      PYTHONUTF8: "1"
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Test
+        run: python -m unittest discover -s tests
+      - name: Build
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then sh asciiverse/build-linux.sh; else sh asciiverse/build.sh; fi
+          ls -la out
+      - name: Measure
+        run: |
+          python -m pip install -q pyte ptyprocess
+          if [ "$RUNNER_OS" = Windows ]; then python -m pip install -q pywinpty; fi
+          python asciiverse/measure.py ${{ matrix.target }} out
+      - name: Package
+        run: |
+          mkdir -p dist
+          if [ "$RUNNER_OS" = Windows ]; then
+            (cd out && 7z a -tzip -mx=9 "../dist/$ID-${{ matrix.target }}.zip" . >/dev/null)
+          else
+            tar -czf "dist/$ID-${{ matrix.target }}.tar.gz" -C out .
+          fi
+          ls -l dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+
+  release:
+    needs: build
+    if: contains(inputs.tag || github.ref_name, '-av.')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "Terminal Tanks $TAG" \
+                 --notes "Terminal Tanks ${TAG%%-av.*} by ethanlabs101 (github.com/ethanlabs101/TerminalTanks), built for the Asciiverse catalog for Linux, macOS and Windows. No Python needed. MIT. Changes: see PATCHES.md."
+          gh release upload "$TAG" dist/* -R "$GITHUB_REPOSITORY" --clobber
