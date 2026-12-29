@@ -5,7 +5,7 @@ temporary folder.
     python measure.py LABEL FOLDER [LABEL FOLDER ...]
 
 FOLDER is an archive's contents with terminal-tanks in it. Needs pyte and
-ptyprocess (on Windows pywinpty), as tt.py does.
+ptyprocess (on Windows pywinpty and pefile), as tt.py does.
 """
 import os
 import re
@@ -49,7 +49,7 @@ def picture(program):
     those left after its end, and after it was killed."""
     game = Game(program, tempfile.mkdtemp())
     while not any("LOADING" in text or "TERMINALTANKS" in text for _, text in list(game.output)):
-        assert game.pty.isalive() and time.time() < game.started + 120, "it doesn't start"
+        assert game.alive() and time.time() < game.started + 120, "it doesn't start"
         time.sleep(0.005)
     taken = time.time() - game.started
     time.sleep(0.5)
@@ -92,10 +92,11 @@ def needs(folder):
             oldest |= {tuple(map(int, v.split("."))) for v in re.findall(
                 r"(?:minos|LC_VERSION_MIN_MACOSX\n.*\n\s+version) ([\d.]+)", subprocess.run(["otool", "-l", file], capture_output=True, text=True).stdout)}
         return f"macOS {'.'.join(map(str, max(oldest)))}; " + ", ".join(sorted(found))
+    import pefile
     for file in files:
         if file.endswith((".exe", ".dll", ".pyd")):
-            text = subprocess.run(["objdump", "-p", file], capture_output=True, text=True, errors="replace").stdout if shutil.which("objdump") else ""
-            found |= {name.lower() for name in re.findall(r"DLL Name: (\S+)", text)}
+            for entry in getattr(pefile.PE(file), "DIRECTORY_ENTRY_IMPORT", []):
+                found.add(entry.dll.decode().lower())
     return ", ".join(sorted(found - {name.lower() for name in own}))
 
 

@@ -33,6 +33,7 @@ class Game:
         self.screen = pyte.Screen(cols, rows)
         self.stream = pyte.Stream(self.screen)
         self.lock = threading.Lock()
+        self.asking = threading.Lock()
         self.output = []  # (seconds since the start, text)
         environment = {k: v for k, v in os.environ.items()
                        if not k.startswith(("VTE_", "TERM_PROGRAM", "KITTY_", "WT_", "TMUX", "TERMINALTANKS_"))}
@@ -76,7 +77,7 @@ class Game:
         while True:
             new = len(self.output)
             if new == done:
-                if not self.pty.isalive():
+                if not self.alive():
                     return
                 time.sleep(0.005)
                 continue
@@ -88,6 +89,10 @@ class Game:
             text = text[:len(text) - len(rest)] if rest else text
             with self.lock:
                 self.stream.feed(re.sub(r"\x1b\][^\x07]*\x07", "", text))
+
+    def alive(self):
+        with self.asking:  # two threads ask, and ptyprocess can't take that
+            return self.pty.isalive()
 
     def key(self, name):
         self.pty.write(KEYS.get(name, name))
@@ -107,7 +112,7 @@ class Game:
     def wait(self, what, ready, seconds=30):
         end = time.time() + seconds
         while not ready():
-            if time.time() > end or not self.pty.isalive():
+            if time.time() > end or not self.alive():
                 print("\n".join(self.lines()))
                 with open(self.log, encoding="utf-8", errors="replace") as file:
                     print(file.read()[-3000:])
@@ -122,16 +127,16 @@ class Game:
 
     def leaves(self, seconds=15):
         end = time.time() + seconds
-        while self.pty.isalive() and time.time() < end:
+        while self.alive() and time.time() < end:
             time.sleep(0.05)
-        if self.pty.isalive():
+        if self.alive():
             self.stop()
             sys.exit("MISSING: it ends")
         print(f"{time.time() - self.started:5.1f} s  ended, code {self.pty.exitstatus}", flush=True)
         return self.pty.exitstatus
 
     def stop(self):
-        if self.pty.isalive():
+        if self.alive():
             self.pty.terminate(force=True)
 
     def battle(self):
@@ -190,7 +195,7 @@ class Game:
         """Plays the rounds of a match to their end; returns "won" or "lost"."""
         correction, end = 0.0, time.time() + seconds
         rounds = 0
-        while time.time() < end and self.pty.isalive():
+        while time.time() < end and self.alive():
             time.sleep(0.1)
             done = self.logged("round")
             if len(done) > rounds:

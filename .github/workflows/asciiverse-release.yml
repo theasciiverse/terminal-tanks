@@ -64,8 +64,13 @@ jobs:
       - name: Measure
         run: |
           python -m pip install -q pyte ptyprocess
-          if [ "$RUNNER_OS" = Windows ]; then python -m pip install -q pywinpty; fi
+          if [ "$RUNNER_OS" = Windows ]; then python -m pip install -q pywinpty pefile; fi
           python asciiverse/measure.py ${{ matrix.target }} out
+      - name: Play it
+        run: |
+          program=out/terminal-tanks
+          if [ "$RUNNER_OS" = Windows ]; then program=$program.exe; fi
+          python asciiverse/play-check.py $program --device
       - name: Package
         run: |
           mkdir -p dist
