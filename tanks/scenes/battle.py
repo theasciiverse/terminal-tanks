@@ -20,6 +20,7 @@ from tanks.content.ammo import BLESSING_KEY, DEFAULT_AMMO
 from tanks.content.paints import PIXEL_PAINTS
 from tanks.scenes.base import Scene
 from tanks.screen import Screen
+from tanks.session_log import log
 from tanks.terminal import Action, InputEvent
 from tanks.ui.hud import Banner, FloatText, Layout, Phase, ScreenShake
 from tanks.ui.widgets import MenuList, draw_bar, draw_hp, draw_keycaps, hearts, panel, wallet_text
@@ -307,6 +308,7 @@ class BattleScene(Scene):
         net = self.session.config.net
         if net is not None and announce:
             net.send({"t": "fire", "i": tank.index, "a": tank.angle, "p": tank.power})
+        log.info("shot %s angle=%.1f power=%.0f ammo=%s", tank.name, tank.rel_angle, tank.power, tank.ammo.key)
         tank.recoil = 0.2
         pan = self._pan(origin[0])
         self.app.sfx("fire:" + tank.ammo.key, 0.9, pan)
@@ -438,6 +440,7 @@ class BattleScene(Scene):
         w, shooter = self.world, self.current
         self.proj, self.ev, self.flags = None, ev, set()
         self.impact = Impact(ev.x, ev.y, ev.kind, ev.tank)
+        log.info("impact %s x=%.1f y=%.1f", ev.kind.name, ev.x, ev.y)
         victims: list = []
         reach = PHYS.splash_reach * ev.radius
         if ev.dmg > 0 and ev.kind is ImpactKind.TANK and ev.tank >= 0:
@@ -497,6 +500,7 @@ class BattleScene(Scene):
                     dmg = 0
                 self.app.sfx("shield_block" if dmg == 0 else "tank_hit", 0.9 if direct else 0.7, self._pan(v.x), gap=0.05)
                 v.hp -= dmg
+                log.info("hit %s for %d, %d left", v.name, dmg, v.hp)
                 v.hurt = 0.6
                 txt = ("SHIELDED - KILL THE DRONES" if v.guard else "SHIELD ABSORBED") if dmg == 0 else (f"DIRECT HIT -{dmg}" if direct else f"HIT -{dmg}")
                 self.floaters.append(FloatText(v.x, v.y + v.height + 6, txt, Palette.AMBER if dmg == 0 else Palette.DANGER))

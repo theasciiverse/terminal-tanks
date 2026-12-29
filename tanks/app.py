@@ -36,6 +36,7 @@ from tanks.scenes.rps import RPSScene
 from tanks.scenes.story import CinematicScene, whisper
 from tanks.scenes.title import BootScene
 from tanks.screen import Screen
+from tanks.session_log import SNAPSHOT_EVERY, log, snapshot, start_log
 from tanks.settings import Feedback, Settings
 from tanks.terminal import Action, InputEvent, InputManager, TerminalError, TerminalIO
 from tanks.ui.hud import Phase
@@ -82,7 +83,7 @@ class Application:
         self.rng = random.Random(seed)
         self.stack: list[Scene] = []
         self.transition: Optional[Transition] = None
-        self.time = 0.0
+        self.time = self._snapshot_t = 0.0
         self.running = True
 
     # -- scene management ----------------------------------------------------
@@ -90,6 +91,7 @@ class Application:
         for s in self.stack:
             s.exit()
         self.stack = [scene]
+        log.info("scene %s", type(scene).__name__)
         scene.enter()
 
     def goto(self, scene: Scene, fade: bool = True) -> None:
@@ -100,11 +102,13 @@ class Application:
 
     def push(self, scene: Scene) -> None:
         self.stack.append(scene)
+        log.info("scene %s on top", type(scene).__name__)
         scene.enter()
 
     def pop(self) -> None:
         if len(self.stack) > 1:
             self.stack.pop().exit()
+            log.info("back to %s", type(self.stack[-1]).__name__)
 
     def start_match(self, cfg: MatchConfig, mapdef: Optional[MapDefinition], wind: Optional[float] = None, rps: bool = True) -> None:
         session = MatchSession(cfg, mapdef, self.rng.randrange(1 << 30))
@@ -166,6 +170,7 @@ class Application:
         elif not want and self.audio.on:
             self.audio.stop()
             self.audio = NullAudio()
+        log.info("sound %s", self.audio.label)
         self.audio.volumes(0.9, self.settings.music_vol, self.settings.sfx_vol)
         try:
             self.audio.eq(*[float(x) for x in self.save.settings.get("eq", "0,0,0").split(",")][:3])
@@ -259,7 +264,12 @@ class Application:
             screen.force_redraw()
             self.term.redraw_requested = False
         events = self.input.poll()
+        for ev in events:
+            log.debug("key %s", ev.raw)
         self.time += dt
+        if self.time - self._snapshot_t >= SNAPSHOT_EVERY:
+            self._snapshot_t = self.time
+            log.debug("%s", snapshot(self))
         self.save.playtime += min(dt, 0.5)                       # playtime counter (capped so a stalled frame never inflates it)
         self._pt_flush = getattr(self, "_pt_flush", 0.0) + dt
         if self._pt_flush >= 60.0:
@@ -388,11 +398,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return reset_progress(save_path)
     if not args.save_file and not os.environ.get("TERMINALTANKS_SAVE"):
         adopt_upstream_saves()
+    start_log()
     app = None
     try:
         with TerminalIO() as term:
+            log.info("start %s, saves in %s", __version__, save_path.parent)
             app = Application(term, args.seed, mode, save_path)
             app.run()
+            log.info("end")
     except KeyboardInterrupt:
         pass
     except TerminalError as exc:

@@ -9,6 +9,7 @@ from tanks.scenes.base import BackdropScene, Scene
 from tanks.scenes.battle import BattleScene, ConfirmLeaveScene
 from tanks.scenes.lan import NetNoticeScene
 from tanks.screen import Screen
+from tanks.session_log import log
 from tanks.terminal import Action, InputEvent
 from tanks.ui.widgets import panel, render_map_preview, wrap_center
 
@@ -123,6 +124,7 @@ class RoundResultScene(Scene):
             won = 1 - battle.doomed.team
             mine = {t.team for t in battle.world.tanks if battle._control(t) == "local"}
             good = len(mine) != 1 or won in mine
+            log.info("round %s, match %s", "won" if good else "lost", "over" if self.session.over else "goes on")
             app.sfx(("match_" if self.session.over else "round_") + ("win" if good else "lose"), 1.0)
         except Exception:
             pass

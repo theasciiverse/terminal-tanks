@@ -17,6 +17,7 @@ from tanks.audio.synth import AU_SR, au_finish
 from tanks.colors import clamp
 from tanks.config import GAME_DIR, IS_WEB
 from tanks.content.songs import SONGS
+from tanks.session_log import log
 from tanks.settings import Settings
 from tanks.terminal import WebTerminalIO
 
@@ -96,6 +97,7 @@ class AudioClient(NullAudio):
                     self.ended = p[1]
         except (OSError, ValueError):
             pass
+        log.info("sound helper ended, code %s", proc.wait())
 
     def send(self, line: str) -> None:
         if self.proc and self.proc.stdin:
